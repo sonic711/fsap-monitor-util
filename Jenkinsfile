@@ -181,29 +181,13 @@ pipeline {
             }
         }
 
-        stage('6. Upload Report') {
-            when {
-                expression {
-                    return hasTargetHost()
-                }
-            }
-            steps {
-                script {
-                    runRemote('Upload report to SFTP', """#!/bin/bash
-                    set -euo pipefail
-
-                    ${fsapCommand('upload-report')}
-                    """)
-                }
-            }
-        }
     }
 
     post {
         success {
             script {
                 if (hasTargetHost()) {
-                    echo "Report flow completed on ${remoteUser}@${params.TARGET_HOST}"
+                    echo "Daily report flow completed on ${remoteUser}@${params.TARGET_HOST}. Upload is handled by the monthly upload job."
                 } else if (hasTargetHostParameter()) {
                     echo 'TARGET_HOST is empty. Re-run this job with TARGET_HOST.'
                 } else {
@@ -212,7 +196,7 @@ pipeline {
             }
         }
         failure {
-            echo "Report flow failed. Check Jenkins console output and remote logs under ${baseDir}/logs."
+            echo "Daily report flow failed. Check Jenkins console output and remote logs under ${baseDir}/logs."
         }
     }
 }
