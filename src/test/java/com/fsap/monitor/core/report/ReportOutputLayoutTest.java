@@ -92,10 +92,14 @@ class ReportOutputLayoutTest {
                     .containsExactlyInAnyOrder(filename, "report-params.json");
         }
         try (var input = Files.newInputStream(result.workbookPath()); var workbook = new XSSFWorkbook(input)) {
-            assertThat(workbook.getNumberOfSheets()).isEqualTo(66);
-            assertThat(workbook.getSheet("FAS-交易量統計").getRow(1).getCell(0).getStringCellValue())
-                    .isEqualTo("FAS");
-            var monitoring = workbook.getSheetAt(1);
+            assertThat(workbook.getNumberOfSheets()).isEqualTo(43);
+            var dailyMonitoring = workbook.getSheetAt(1);
+            assertThat(dailyMonitoring.getSheetName()).isEqualTo("總覽-CPU-MEM每日列表");
+            assertThat(dailyMonitoring.getRow(1).getCell(0).getStringCellValue()).isEqualTo("ALL");
+            assertThat(dailyMonitoring.getRow(1).getCell(1).getStringCellValue())
+                    .isEqualTo("1.1.1. CPU-MEM監控-每日列表");
+            assertThat(root.resolve("SUM/1.1.1. CPU-MEM監控-每日列表.csv")).isRegularFile();
+            var monitoring = workbook.getSheetAt(2);
             assertThat(monitoring.getSheetName()).isEqualTo("總覽-CPU-MEM峰日峰時");
             assertThat(monitoring.getRow(1).getCell(0).getStringCellValue()).isEqualTo("ALL");
             assertThat(monitoring.getRow(1).getCell(1).getStringCellValue())

@@ -50,8 +50,8 @@ class ApplicationConfigurationTest {
             var properties = context.getBean(FsapProperties.class);
             assertThat(properties.getReport().isMaterializeViews()).isFalse();
             assertThat(properties.getReport().getTargetBzkinds())
-                    .containsExactly("NCL", "NCB", "BIS", "FAC", "FAS", "NIS", "FSAP");
-            assertThat(properties.getReport().getCombinedWorkbook().getAllSheets()).hasSize(10);
+                    .containsExactly("NCL", "NCB", "NIS", "FSAP");
+            assertThat(properties.getReport().getCombinedWorkbook().getAllSheets()).hasSize(11);
             assertThat(properties.getReport().getCombinedWorkbook().getReports()).hasSize(8);
             properties.getReport().validateConfiguration();
             assertThat(properties.getIngest().getTargetSheets()).contains("PR_CFG");

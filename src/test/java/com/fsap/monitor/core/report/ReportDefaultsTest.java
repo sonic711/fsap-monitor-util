@@ -19,7 +19,7 @@ class ReportDefaultsTest {
         var properties = TestApplicationSettings.load();
         var request = new ReportGenerationRequest(null, false, "2026-10", null, null, null, null, null, null, null);
         var kinds = new ReportParameterDefaultsService(properties).resolve(request).targetBzkinds();
-        assertThat(kinds).containsExactly("NCL", "NCB", "BIS", "FAC", "FAS", "NIS", "FSAP");
+        assertThat(kinds).containsExactly("NCL", "NCB", "NIS", "FSAP");
         var config = properties.getReport().getCombinedWorkbook();
         assertThat(config.getBzkinds()).containsExactlyElementsOf(kinds);
 
@@ -38,12 +38,16 @@ class ReportDefaultsTest {
 
         var plan = ComparisonWorkbookPlanner.plan(config, tables, kinds);
         assertThat(plan.messages()).isEmpty();
-        assertThat(plan.sheets()).hasSize(66);
-        assertThat(plan.sheets().get(1).sheetName()).isEqualTo("總覽-CPU-MEM峰日峰時");
+        assertThat(plan.sheets()).hasSize(43);
+        assertThat(plan.sheets().get(1).sheetName()).isEqualTo("總覽-CPU-MEM每日列表");
         assertThat(plan.sheets().get(1).table().rows().get(0))
+                .containsExactly("ALL", "1.1.1. CPU-MEM監控-每日列表.csv");
+        assertThat(plan.sheets().get(2).sheetName()).isEqualTo("總覽-CPU-MEM峰日峰時");
+        assertThat(plan.sheets().get(2).table().rows().get(0))
                 .containsExactly("ALL", "1.1.2. CPU-MEM監控-峰日峰時.csv");
         assertThat(plan.sheets().stream().filter(sheet -> sheet.sheetName().contains("CPU-MEM")).toList())
-                .hasSize(1);
+                .extracting(sheet -> sheet.sheetName())
+                .containsExactly("總覽-CPU-MEM每日列表", "總覽-CPU-MEM峰日峰時");
         Map<String, String> top6Sources = Map.of(
                 "總覽-TOP6交易類", "7.1.交易量統計-TOP6交易類.csv",
                 "總覽-TOP6查詢類", "7.2.交易量統計-TOP6查詢類.csv");
@@ -52,16 +56,12 @@ class ReportDefaultsTest {
                     .filter(item -> item.sheetName().equals(top6.getKey())).findFirst().orElseThrow();
             assertThat(sheet.table().rows().get(0)).containsExactly("ALL", top6.getValue());
         }
-        assertThat(plan.sheets().subList(7, 10)).extracting(sheet -> sheet.sheetName())
+        assertThat(plan.sheets().subList(8, 11)).extracting(sheet -> sheet.sheetName())
                 .containsExactly("總覽-TOP6交易類", "總覽-TOP6查詢類", "總覽-MOM交易量比較");
         var fsapSheets = plan.sheets().stream().filter(sheet -> sheet.sheetName().startsWith("FSAP-")).toList();
         assertThat(fsapSheets).hasSize(8);
         assertThat(fsapSheets).allSatisfy(sheet ->
                 assertThat(sheet.table().rows().get(0).get(0)).isEqualTo("FSAP"));
-        var fasSheets = plan.sheets().stream().filter(sheet -> sheet.sheetName().startsWith("FAS-")).toList();
-        assertThat(fasSheets).hasSize(8);
-        assertThat(fasSheets).allSatisfy(sheet ->
-                assertThat(sheet.table().rows().get(0).get(0)).isEqualTo("FAS"));
         Map<String, String> pivotSources = Map.of(
                 "當月每日", "2.1.交易量統計-當月每日-Pivot.csv",
                 "峰日峰時", "3.1.交易量統計-峰日峰時-Pivot.csv",
