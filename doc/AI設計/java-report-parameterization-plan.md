@@ -47,7 +47,7 @@ ALL includes unmatched transaction IDs; category summaries use PR_BZKIND. Report
 
 - Batch root: final `維運月度報表_MM月彙總_<timestamp>.xlsx` and `report-params.json`.
 - `SUM/`: ALL full workbook and every report CSV; categories keep equivalent outputs under their codes.
-- Current comparison settings: 11 ALL sheets (including daily CPU/Memory from 1.1.1, peak-day/hour from 1.1.2, and TOP6 update/query from 7.1/7.2) plus 8 sheets × 4 kinds (NCL, NCB, NIS, FSAP) = 43 sheets.
+- Current comparison settings: 11 ALL sheets (including period-average CPU/Memory from 1.1, peak-day/hour from 1.1.2, and TOP6 update/query from 7.1/7.2; not the 1.1.1 daily list) plus 8 sheets × 4 kinds (NCL, NCB, NIS, FSAP) = 43 sheets.
 - Daily/peak/history peak tables use reports 2.1, 3.1, 5.1 and 6.1; history monthly totals retain report 4.
 - No REPORT directory; `combined-workbook.filename` is ignored/removed.
 - No executed kinds, disabled comparison or no selected tables: root final workbook is copied from ALL.

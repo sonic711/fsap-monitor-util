@@ -93,12 +93,13 @@ class ReportOutputLayoutTest {
         }
         try (var input = Files.newInputStream(result.workbookPath()); var workbook = new XSSFWorkbook(input)) {
             assertThat(workbook.getNumberOfSheets()).isEqualTo(43);
-            var dailyMonitoring = workbook.getSheetAt(1);
-            assertThat(dailyMonitoring.getSheetName()).isEqualTo("總覽-CPU-MEM每日列表");
-            assertThat(dailyMonitoring.getRow(1).getCell(0).getStringCellValue()).isEqualTo("ALL");
-            assertThat(dailyMonitoring.getRow(1).getCell(1).getStringCellValue())
-                    .isEqualTo("1.1.1. CPU-MEM監控-每日列表");
-            assertThat(root.resolve("SUM/1.1.1. CPU-MEM監控-每日列表.csv")).isRegularFile();
+            var summaryMonitoring = workbook.getSheetAt(1);
+            assertThat(summaryMonitoring.getSheetName()).isEqualTo("總覽-CPU-MEM監控");
+            assertThat(summaryMonitoring.getRow(1).getCell(0).getStringCellValue()).isEqualTo("ALL");
+            assertThat(summaryMonitoring.getRow(1).getCell(1).getStringCellValue())
+                    .isEqualTo("1.1.CPU-MEM監控");
+            assertThat(root.resolve("SUM/1.1.CPU-MEM監控.csv")).isRegularFile();
+            assertThat(workbook.getSheet("總覽-CPU-MEM每日列表")).isNull();
             var monitoring = workbook.getSheetAt(2);
             assertThat(monitoring.getSheetName()).isEqualTo("總覽-CPU-MEM峰日峰時");
             assertThat(monitoring.getRow(1).getCell(0).getStringCellValue()).isEqualTo("ALL");

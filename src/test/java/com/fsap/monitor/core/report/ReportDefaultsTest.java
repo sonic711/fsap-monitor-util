@@ -39,15 +39,15 @@ class ReportDefaultsTest {
         var plan = ComparisonWorkbookPlanner.plan(config, tables, kinds);
         assertThat(plan.messages()).isEmpty();
         assertThat(plan.sheets()).hasSize(43);
-        assertThat(plan.sheets().get(1).sheetName()).isEqualTo("總覽-CPU-MEM每日列表");
+        assertThat(plan.sheets().get(1).sheetName()).isEqualTo("總覽-CPU-MEM監控");
         assertThat(plan.sheets().get(1).table().rows().get(0))
-                .containsExactly("ALL", "1.1.1. CPU-MEM監控-每日列表.csv");
+                .containsExactly("ALL", "1.1.CPU-MEM監控.csv");
         assertThat(plan.sheets().get(2).sheetName()).isEqualTo("總覽-CPU-MEM峰日峰時");
         assertThat(plan.sheets().get(2).table().rows().get(0))
                 .containsExactly("ALL", "1.1.2. CPU-MEM監控-峰日峰時.csv");
         assertThat(plan.sheets().stream().filter(sheet -> sheet.sheetName().contains("CPU-MEM")).toList())
                 .extracting(sheet -> sheet.sheetName())
-                .containsExactly("總覽-CPU-MEM每日列表", "總覽-CPU-MEM峰日峰時");
+                .containsExactly("總覽-CPU-MEM監控", "總覽-CPU-MEM峰日峰時");
         Map<String, String> top6Sources = Map.of(
                 "總覽-TOP6交易類", "7.1.交易量統計-TOP6交易類.csv",
                 "總覽-TOP6查詢類", "7.2.交易量統計-TOP6查詢類.csv");
