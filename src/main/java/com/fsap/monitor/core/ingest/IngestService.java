@@ -1,19 +1,17 @@
 package com.fsap.monitor.core.ingest;
 
 import java.io.BufferedWriter;
-import java.io.InputStream;
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -25,13 +23,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.GZIPOutputStream;
 
-import org.apache.poi.ss.usermodel.Cell;
-import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.DateUtil;
-import org.apache.poi.ss.usermodel.Row;
-import org.apache.poi.ss.usermodel.Sheet;
-import org.apache.poi.ss.usermodel.Workbook;
-import org.apache.poi.ss.usermodel.WorkbookFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -52,8 +43,6 @@ public class IngestService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(IngestService.class);
     private static final DateTimeFormatter LOG_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-    private static final DateTimeFormatter ISO_DATE_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSS");
-    private static final DateTimeFormatter ISO_DATE_FORMAT = DateTimeFormatter.ISO_LOCAL_DATE;
     private static final String INGEST_LOG_FILE = "ingest.log";
 
     private final ProjectPathService projectPathService;
@@ -162,12 +151,8 @@ public class IngestService {
         String yyyymmdd = matcher.group(1);
         int writtenFiles = 0;
         List<String> failures = new ArrayList<>();
-        try (InputStream inputStream = Files.newInputStream(excelFile);
-             Workbook workbook = WorkbookFactory.create(inputStream)) {
-            Set<String> availableSheets = Stream.iterate(0, index -> index + 1)
-                    .limit(workbook.getNumberOfSheets())
-                    .map(workbook::getSheetName)
-                    .collect(Collectors.toSet());
+        try (StreamingXlsxWorkbook workbook = StreamingXlsxWorkbook.open(excelFile)) {
+            Set<String> availableSheets = workbook.sheetNames();
 
             // 有些來源 sheet 是選配，並不是每份 workbook 都存在。
             // 因此 skip 判定只能要求「這份 workbook 真的有的 sheet」都已輸出。
@@ -202,7 +187,7 @@ public class IngestService {
 
                 try {
                     Files.createDirectories(outputFile.getParent());
-                    int rowCount = writeSheet(workbook.getSheet(sheetName), excelFile.getFileName().toString(), sheetName, yyyymmdd, outputFile);
+                    int rowCount = writeSheet(workbook, excelFile.getFileName().toString(), sheetName, yyyymmdd, outputFile);
                     writtenFiles++;
                     logIngest("   [完成] " + sheetName + " -> " + outputFile.getFileName() + " (共 " + rowCount + " 筆)");
                 } catch (Exception exception) {
@@ -212,7 +197,7 @@ public class IngestService {
                 }
             }
         } catch (Exception exception) {
-            String message = "無法讀取 Excel: " + exception.getMessage();
+            String message = "無法讀取 Excel " + excelFile.getFileName() + ": " + exception.getMessage();
             failures.add(excelFile.getFileName() + ": " + exception.getMessage());
             logIngest(" " + message);
         }
@@ -232,118 +217,74 @@ public class IngestService {
         return true;
     }
 
-    private int writeSheet(Sheet sheet, String sourceFilename, String sheetName, String yyyymmdd, Path outputFile) throws Exception {
-        Row headerRow = sheet.getRow(sheet.getFirstRowNum());
-        if (headerRow == null) {
-            return 0;
+    private int writeSheet(StreamingXlsxWorkbook workbook, String sourceFilename, String sheetName,
+            String yyyymmdd, Path outputFile) throws Exception {
+        Path temporary = Files.createTempFile(outputFile.getParent(), sheetName + "-", ".jsonl.gz.tmp");
+        try {
+            int rowCount;
+            try (BufferedWriter writer = new BufferedWriter(new java.io.OutputStreamWriter(
+                    new GZIPOutputStream(Files.newOutputStream(temporary)), StandardCharsets.UTF_8))) {
+                SheetJsonWriter rows = new SheetJsonWriter(writer, sourceFilename, sheetName, yyyymmdd);
+                workbook.readSheet(sheetName, rows);
+                rowCount = rows.count;
+            }
+            // 整頁解析與 GZIP 關閉都成功後才替換，避免失敗後被增量匯入誤認為已完成。
+            try {
+                Files.move(temporary, outputFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temporary, outputFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return rowCount;
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+    }
+
+    private final class SheetJsonWriter implements StreamingXlsxWorkbook.RowConsumer {
+        private final BufferedWriter writer;
+        private final String filename;
+        private final String sheet;
+        private final String date;
+        private List<String> headers;
+        private int count;
+
+        private SheetJsonWriter(BufferedWriter writer, String filename, String sheet, String date) {
+            this.writer = writer;
+            this.filename = filename;
+            this.sheet = sheet;
+            this.date = date;
         }
 
-        List<String> headers = extractHeaders(headerRow);
-        int rowCount = 0;
-        try (BufferedWriter writer = new BufferedWriter(new java.io.OutputStreamWriter(
-                new GZIPOutputStream(Files.newOutputStream(outputFile, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING)),
-                StandardCharsets.UTF_8))) {
-            for (int rowIndex = sheet.getFirstRowNum() + 1; rowIndex <= sheet.getLastRowNum(); rowIndex++) {
-                Row row = sheet.getRow(rowIndex);
-                if (row == null || isBlankRow(row, headers.size())) {
-                    continue;
+        @Override
+        public void accept(List<StreamingXlsxWorkbook.CellValue> cells) throws Exception {
+            if (headers == null) {
+                headers = new ArrayList<>();
+                for (int index = 0; index < cells.size(); index++) {
+                    var cell = cells.get(index);
+                    String name = cell == null ? "" : cell.text().trim();
+                    headers.add(name.isBlank() ? "column_" + index : name);
                 }
-
-                Map<String, Object> record = new LinkedHashMap<>();
-                for (int columnIndex = 0; columnIndex < headers.size(); columnIndex++) {
-                    String header = headers.get(columnIndex);
-                    record.put(header, normalizeCellValue(row.getCell(columnIndex, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL)));
-                }
-                // 每筆資料都補上來源追蹤欄位，後續若指標異常，才能一路回溯到
-                // 原始 workbook、sheet 與匯入日期。
-                record.put("_file", sourceFilename);
-                record.put("_sheet", sheetName);
-                record.put("_dt", yyyymmdd);
-                record.put("_ingest_ts", Instant.now().getEpochSecond());
-
-                writer.write(objectMapper.writeValueAsString(record));
-                writer.newLine();
-                rowCount++;
+                return;
             }
-        }
-        return rowCount;
-    }
 
-    private List<String> extractHeaders(Row headerRow) {
-        List<String> headers = new ArrayList<>();
-        short lastCellNum = headerRow.getLastCellNum();
-        for (int index = 0; index < lastCellNum; index++) {
-            Cell cell = headerRow.getCell(index, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
-            String value = cell == null ? "" : cell.toString().trim();
-            headers.add(value.isBlank() ? "column_" + index : value);
-        }
-        return headers;
-    }
-
-    private boolean isBlankRow(Row row, int headerCount) {
-        // 只含格式、沒有實際內容的尾端空白列要視為空列，避免 source lake 產生
-        // 沒有意義的 JSON 物件。
-        for (int columnIndex = 0; columnIndex < headerCount; columnIndex++) {
-            Cell cell = row.getCell(columnIndex, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
-            if (cell != null && cell.getCellType() != CellType.BLANK && !cell.toString().isBlank()) {
-                return false;
+            boolean hasData = false;
+            Map<String, Object> record = new LinkedHashMap<>();
+            for (int index = 0; index < headers.size(); index++) {
+                var cell = index < cells.size() ? cells.get(index) : null;
+                hasData |= cell != null && !cell.text().isBlank();
+                record.put(headers.get(index), cell == null ? null : cell.value());
             }
-        }
-        return true;
-    }
-
-    private Object normalizeCellValue(Cell cell) {
-        if (cell == null) {
-            return null;
-        }
-
-        CellType type = cell.getCellType();
-        if (type == CellType.FORMULA) {
-            // 這裡使用公式快取結果，因為 ingest 把 workbook 視為既有輸入成品，
-            // 而不是要重新扮演 spreadsheet engine 去計算公式。
-            type = cell.getCachedFormulaResultType();
-        }
-
-        return switch (type) {
-            case STRING -> {
-                String value = cell.getStringCellValue();
-                yield value == null || value.isBlank() ? null : value;
+            if (!hasData) {
+                return;
             }
-            case BOOLEAN -> cell.getBooleanCellValue();
-            case NUMERIC -> normalizeNumericCell(cell);
-            case BLANK -> null;
-            default -> {
-                String value = cell.toString();
-                yield value == null || value.isBlank() ? null : value;
-            }
-        };
-    }
-
-    private Object normalizeNumericCell(Cell cell) {
-        // Excel 的日期本質上是浮點序號，因此必須先判斷日期欄位，
-        // 再做一般數值轉換。
-        if (DateUtil.isCellDateFormatted(cell)) {
-            Date date = cell.getDateCellValue();
-            if (date == null) {
-                return null;
-            }
-            Instant instant = date.toInstant();
-            LocalDateTime localDateTime = LocalDateTime.ofInstant(instant, ZoneId.systemDefault());
-            boolean hasTimePart = localDateTime.getHour() != 0
-                    || localDateTime.getMinute() != 0
-                    || localDateTime.getSecond() != 0
-                    || localDateTime.getNano() != 0;
-            return hasTimePart
-                    ? localDateTime.format(ISO_DATE_TIME_FORMAT)
-                    : localDateTime.toLocalDate().format(ISO_DATE_FORMAT);
+            record.put("_file", filename);
+            record.put("_sheet", sheet);
+            record.put("_dt", date);
+            record.put("_ingest_ts", Instant.now().getEpochSecond());
+            writer.write(objectMapper.writeValueAsString(record));
+            writer.newLine();
+            count++;
         }
-
-        double numericValue = cell.getNumericCellValue();
-        BigDecimal decimal = BigDecimal.valueOf(numericValue).stripTrailingZeros();
-        if (decimal.scale() <= 0) {
-            return decimal.longValue();
-        }
-        return decimal.doubleValue();
     }
 
     private void logIngest(String message) {

@@ -16,7 +16,9 @@ Classpath application.yml contains stable defaults only. Root config/application
 
 `IngestService` scans matching names in the input directory, newest filename first. Positive `limit` is applied before existing-output checks. The first regex capture supplies `_dt`. It exports configured sheets present in the workbook, skipping existing sheet outputs unless forced.
 
-POI reads cached formula results; it does not recalculate formulas. Jackson writes original fields plus `_file`, `_sheet`, `_dt`, `_ingest_ts` through GZIP. No physical transaction tables are populated. Failed writes can leave incomplete files, so use date-scoped `--force` for recovery.
+`StreamingXlsxWorkbook` opens a file-backed read-only `OPCPackage`, then uses `XSSFReader` and secure SAX parsing for selected sheets only. This avoids InputStream-backed ZIP entry buffering and its 100 MB allocation limit. Styles and `ReadOnlySharedStringsTable` are loaded lazily; sheet rows are streamed, while styles/shared strings remain in memory. No POI size or XML security limits are raised by this reader. All nonblank records within the header width are retained, including MON_LOG; there is no sampling, row cap or content truncation.
+
+POI date styles (including the 1904 date system), numeric/boolean values, sparse cells and cached formula results retain the existing JSON representation; formulas are not recalculated. Jackson writes original fields plus `_file`, `_sheet`, `_dt`, `_ingest_ts` through GZIP. No physical transaction tables are populated. Each sheet is written to a sibling temporary file and published only after parsing and GZIP close succeed, using atomic replacement where supported. A failed sheet leaves its previous completed output intact and its temporary file is removed; successful sibling sheets are not rolled back. Workbook-level error logs include the source filename. Use date-scoped `--force` to rebuild changed inputs or incomplete outputs left by older versions.
 
 ## SQL and Views
 
